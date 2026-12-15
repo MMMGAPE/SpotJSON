@@ -2,6 +2,10 @@
 <h1 align="center">SpotJSON</h1>
 <p align="center">原生 macOS JSON 编辑器 · Swift / AppKit · 本地处理</p>
 
+**[下载 macOS 安装包（DMG）](https://github.com/MMMGAPE/SpotJSON/releases/latest)** · Apple 芯片（arm64） · macOS 26.0+
+
+在 Releases 页面的 **Assets** 中选择 `.dmg` 文件，打开后将 SpotJSON 拖入「应用程序」。更新前请保存内容并退出旧版。安装包使用本地临时签名，未经 Apple 公证，首次打开可能被系统拦截。也可按下方步骤自行构建。
+
 SpotJSON 用于查看、编辑和转换 JSON。复制一段 JSON，按 `⌘ Space` 搜索 `SpotJSON` 并启动，应用会尝试读取并格式化剪贴板中的内容。再次唤起已运行的应用会返回原窗口，不会覆盖当前编辑。也可以直接粘贴或按 `⌘ O` 打开文件。
 
 ## 功能
