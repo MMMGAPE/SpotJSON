@@ -275,9 +275,45 @@ class Bubble: NSTextField {
     cell?.draw(withFrame: bounds.insetBy(dx: 6, dy: 5), in: self)
   }
 }
-// Decorative glass never consumes mouse events or scroll gestures.
-final class PassiveGlass: NSGlassEffectView {
-  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+// Keep the class hierarchy loadable on macOS versions without Liquid Glass.
+final class MaterialView: NSView {
+  private let passive: Bool
+  init(radius: CGFloat, passive: Bool = false, backdrop: Bool = false, content: NSView? = nil) {
+    self.passive = passive
+    super.init(frame: .zero)
+    let surface: NSView
+    if #available(macOS 26.0, *) {
+      let glass = NSGlassEffectView()
+      glass.style = .regular
+      glass.cornerRadius = radius
+      if backdrop { glass.tintColor = NSColor.white.withAlphaComponent(0.65) }
+      glass.contentView = content
+      surface = glass
+    } else {
+      let blur = NSVisualEffectView()
+      blur.material = backdrop ? .sidebar : .popover
+      blur.blendingMode = backdrop ? .behindWindow : .withinWindow
+      blur.wantsLayer = true
+      blur.layer?.cornerRadius = radius
+      blur.layer?.masksToBounds = true
+      if let content {
+        blur.addSubview(content)
+        content.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+          content.leadingAnchor.constraint(equalTo: blur.leadingAnchor),
+          content.trailingAnchor.constraint(equalTo: blur.trailingAnchor),
+          content.topAnchor.constraint(equalTo: blur.topAnchor),
+          content.bottomAnchor.constraint(equalTo: blur.bottomAnchor),
+        ])
+      }
+      surface = blur
+    }
+    surface.frame = bounds
+    surface.autoresizingMask = [.width, .height]
+    addSubview(surface)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override func hitTest(_ point: NSPoint) -> NSView? { passive ? nil : super.hitTest(point) }
 }
 class Tool: NSButton {
   var tracker: NSTrackingArea?, hover: ((Bool) -> Void)?
@@ -298,8 +334,9 @@ class Tool: NSButton {
   }
 }
 class Editor: NSWindowController, NSTextViewDelegate, NSTextFieldDelegate {
-  let backdrop = PassiveGlass()
-  let hoverGlass = PassiveGlass(), tipGlass = PassiveGlass()
+  let backdrop = MaterialView(radius: 16, passive: true, backdrop: true)
+  let hoverGlass = MaterialView(radius: 16, passive: true)
+  lazy var tipGlass = MaterialView(radius: 14, passive: true, content: tip)
   weak var currentTool: Tool?
   func clearHover() {
     currentTool?.contentTintColor = ink
@@ -308,7 +345,6 @@ class Editor: NSWindowController, NSTextViewDelegate, NSTextFieldDelegate {
     tipGlass.isHidden = true
   }
 
-  let glass = NSGlassEffectView()
   @objc func updateMaterial() {
     let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
     backdrop.isHidden = reduced
@@ -340,9 +376,6 @@ class Editor: NSWindowController, NSTextViewDelegate, NSTextFieldDelegate {
     w.isReleasedWhenClosed = false
     let host = w.contentView!
     host.wantsLayer = true
-    backdrop.style = .regular
-    backdrop.tintColor = NSColor.white.withAlphaComponent(0.65)
-    backdrop.cornerRadius = 16
     backdrop.frame = host.bounds
     backdrop.autoresizingMask = [.width, .height]
     host.addSubview(backdrop)
@@ -354,9 +387,7 @@ class Editor: NSWindowController, NSTextViewDelegate, NSTextFieldDelegate {
     bar.spacing = 3
     bar.edgeInsets = NSEdgeInsets(top: 0, left: 17, bottom: 0, right: 12)
     bar.wantsLayer = true
-    glass.style = .regular
-    glass.cornerRadius = 23
-    glass.contentView = bar
+    let glass = MaterialView(radius: 23, content: bar)
     func add(_ view: NSView) {
       host.addSubview(view)
       view.translatesAutoresizingMaskIntoConstraints = false
@@ -445,18 +476,13 @@ class Editor: NSWindowController, NSTextViewDelegate, NSTextFieldDelegate {
     search.setContentHuggingPriority(.init(1), for: .horizontal)
     search.setContentCompressionResistancePriority(.init(1), for: .horizontal)
     bar.addArrangedSubview(search)
-    tipGlass.style = .regular
-    tipGlass.cornerRadius = 14
     tipGlass.isHidden = true
-    tipGlass.contentView = tip
     tip.textColor = ink
     tip.font = .systemFont(ofSize: 13, weight: .medium)
     tip.alignment = .center
     tip.drawsBackground = false
     tip.isBezeled = false
     host.addSubview(tipGlass)
-    hoverGlass.style = .regular
-    hoverGlass.cornerRadius = 16
     hoverGlass.isHidden = true
     do {
       let l = status
@@ -733,14 +759,14 @@ class Editor: NSWindowController, NSTextViewDelegate, NSTextFieldDelegate {
     closed.removeAll()
     presentRows()
   }
-  let findGlass = NSGlassEffectView(), needle = NSTextField(), replacement = NSTextField(),
+  let box = NSStackView()
+  lazy var findGlass = MaterialView(radius: 17, content: box)
+  let needle = NSTextField(), replacement = NSTextField(),
     counter = NSTextField(labelWithString: ""), replaceRow = NSStackView(), caseButton = NSButton(),
     wordButton = NSButton(), regexButton = NSButton(), disclose = NSButton()
   var hits = [NSTextCheckingResult](), cursor = 0, pattern: NSRegularExpression?,
     findHeight: NSLayoutConstraint!, topSpace = [NSLayoutConstraint]()
   func setupFind(_ host: NSView) {
-    findGlass.style = .regular
-    findGlass.cornerRadius = 17
     findGlass.isHidden = true
     host.addSubview(findGlass)
     findGlass.translatesAutoresizingMaskIntoConstraints = false
@@ -751,11 +777,9 @@ class Editor: NSWindowController, NSTextViewDelegate, NSTextFieldDelegate {
       findGlass.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -14),
       findGlass.widthAnchor.constraint(equalToConstant: 540), findHeight,
     ])
-    let box = NSStackView()
     box.orientation = .vertical
     box.spacing = 5
     box.edgeInsets = NSEdgeInsets(top: 7, left: 9, bottom: 7, right: 9)
-    findGlass.contentView = box
     let row = NSStackView()
     row.spacing = 4
     replaceRow.spacing = 6
