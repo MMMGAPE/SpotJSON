@@ -62,6 +62,34 @@ struct Projection {
   }
 }
 class Code: NSTextView {
+  weak var documentEditor: Code?
+  private func applyIndent(_ key: IndentEdit.Key) {
+    guard isEditable, !hasMarkedText() else { return }
+    var selection = selectedRange()
+    let target: Code
+    if let projection, let original = documentEditor, let mapped = projection.sourceRange(selection)
+    {
+      target = original
+      selection = mapped
+    } else {
+      target = self
+    }
+    guard let edit = IndentEdit.make(key, in: target.string as NSString, selection: selection)
+    else { return }
+    if target !== self {
+      escape?()
+      window?.makeFirstResponder(target)
+    }
+    target.breakUndoCoalescing()
+    target.insertText(edit.text, replacementRange: edit.range)
+    target.setSelectedRange(edit.selection)
+    target.scrollRangeToVisible(edit.selection)
+    target.breakUndoCoalescing()
+  }
+  override func insertTab(_ sender: Any?) { applyIndent(.tab) }
+  override func insertBacktab(_ sender: Any?) { applyIndent(.backtab) }
+  override func insertNewline(_ sender: Any?) { applyIndent(.enter) }
+
   var projection: Projection?
   private func projectedSelection() -> String? {
     guard let p = projection, selectedRange().length > 0, let r = p.sourceRange(selectedRange())
@@ -577,6 +605,7 @@ class Editor: NSWindowController, NSTextViewDelegate, NSTextFieldDelegate {
       }
     }
     input.pasted = { [weak self] in self?.parseText(auto: true) }
+    output.documentEditor = input
     output.pasted = input.pasted
     input.string = text
     parseText(auto: true)

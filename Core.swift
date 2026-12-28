@@ -291,3 +291,97 @@ func convert(_ raw: String, yaml: Bool = true) throws -> Value {
   }
   return v
 }
+
+// NSTextView offsets are UTF-16. Use spaces, not the system's typographic tab stops.
+struct IndentEdit {
+  enum Key { case tab, backtab, enter }
+  let range: NSRange
+  let text: String
+  let selection: NSRange
+
+  static func make(_ key: Key, in s: NSString, selection r: NSRange) -> IndentEdit? {
+    guard r.location != NSNotFound, NSMaxRange(r) <= s.length else { return nil }
+    let line = s.lineRange(for: NSRange(location: r.location, length: 0))
+    let prefix = s.substring(
+      with: NSRange(location: line.location, length: r.location - line.location))
+    func width(_ text: String) -> Int {
+      text.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 2 - $0 % 2 : 1) }
+    }
+    func spaces(_ n: Int) -> String { String(repeating: " ", count: n) }
+    func childIndent(_ text: String) -> Int {
+      let last = text.trimmingCharacters(in: .whitespacesAndNewlines).last
+      return width(text) + (last == "{" || last == "[" ? 2 : 0)
+    }
+    func edit(_ range: NSRange, _ value: String, _ cursor: Int? = nil) -> IndentEdit {
+      IndentEdit(
+        range: range, text: value,
+        selection: NSRange(location: range.location + (cursor ?? value.utf16.count), length: 0))
+    }
+    if key == .enter {
+      let before = prefix.trimmingCharacters(in: .whitespaces)
+      let base = width(prefix)
+      let depth = childIndent(prefix)
+      var end = NSMaxRange(r)
+      while end < s.length && (s.character(at: end) == 32 || s.character(at: end) == 9) { end += 1 }
+      let following = end < s.length ? s.character(at: end) : 0
+      let pair = (before.last == "{" && following == 125) || (before.last == "[" && following == 93)
+      let nl =
+        line.length >= 2 && s.character(at: NSMaxRange(line) - 2) == 13
+          && s.character(at: NSMaxRange(line) - 1) == 10 ? "\r\n" : "\n"
+      let target = NSRange(location: r.location, length: end - r.location)
+      if pair {
+        let inner = nl + spaces(depth)
+        return edit(target, inner + nl + spaces(base), inner.utf16.count)
+      }
+      if before.isEmpty && end > NSMaxRange(r) { return edit(r, nl + spaces(base)) }
+      let outdent = (following == 125 || following == 93) && !before.isEmpty
+      return edit(target, nl + spaces(outdent ? max(0, depth - 2) : depth))
+    }
+    if r.length > 0 {
+      let block = s.lineRange(for: r)
+      var pos = block.location
+      var result = ""
+      while pos < NSMaxRange(block) {
+        let row = s.lineRange(for: NSRange(location: pos, length: 0))
+        let text = s.substring(with: row)
+        let drop = text.hasPrefix("  ") ? 2 : (text.hasPrefix(" ") || text.hasPrefix("\t") ? 1 : 0)
+        result += key == .tab ? "  " + text : String(text.dropFirst(drop))
+        pos = NSMaxRange(row)
+      }
+      return IndentEdit(
+        range: block, text: result,
+        selection: NSRange(location: block.location, length: result.utf16.count))
+    }
+    let n = width(prefix)
+    if key == .backtab {
+      let remove = min(n, n % 2 == 0 ? 2 : 1)
+      guard remove > 0 else { return nil }
+      let old = prefix.prefix { $0 == " " || $0 == "\t" }.utf16.count
+      return edit(
+        NSRange(location: line.location, length: old), spaces(n - remove),
+        prefix.utf16.count - old + n - remove)
+    }
+    if prefix.trimmingCharacters(in: .whitespaces).isEmpty {
+      var goal = n + 2 - n % 2
+      var start = line.location
+      while start > 0 {
+        let prev = s.lineRange(for: NSRange(location: start - 1, length: 0))
+        start = prev.location
+        let text = s.substring(with: prev)
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          goal = max(goal, childIndent(text))
+          break
+        }
+      }
+      var end = r.location
+      while end < s.length && (s.character(at: end) == 32 || s.character(at: end) == 9) { end += 1 }
+      if end > r.location && end < s.length && ![10, 13].contains(s.character(at: end)) {
+        let existing = width(
+          s.substring(with: NSRange(location: line.location, length: end - line.location)))
+        goal = max(goal, existing)
+      }
+      return edit(NSRange(location: line.location, length: end - line.location), spaces(goal))
+    }
+    return edit(r, spaces(2 - prefix.count % 2))
+  }
+}
